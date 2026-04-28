@@ -9,7 +9,6 @@ import {
   useRef,
   useState,
 } from "react";
-import * as pdfjsLib from "pdfjs-dist";
 
 type Mode = "input" | "reader";
 
@@ -97,6 +96,14 @@ export default function Reader() {
 
   // Client-side PDF reader using pdfjs-dist
   async function readPDF(file: File) {
+    // Dynamically import pdfjs only when needed on the client
+    const pdfjsLib = await import("pdfjs-dist");
+    
+    // Set up worker for first use
+    if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = `//cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.js`;
+    }
+
     const arrayBuffer = await file.arrayBuffer();
     const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
 
@@ -276,6 +283,18 @@ export default function Reader() {
     return () => window.removeEventListener("keydown", onKey);
   }, [mode, togglePlay, skip, toggleFullscreen]);
 
+  // ---- Compute reader values (must be before conditional render) ----
+  // Sum of pause multipliers (caches to avoid O(n) every render of slider)
+  const totalUnits = useMemo(
+    () => words.reduce((s, w) => s + pauseMultiplier(w), 0),
+    [words]
+  );
+  const remainingUnits = useMemo(() => {
+    let s = 0;
+    for (let i = index; i < words.length; i++) s += pauseMultiplier(words[i]);
+    return s;
+  }, [words, index]);
+
   // ---- Render ----
   if (mode === "input") {
     return (
@@ -298,17 +317,6 @@ export default function Reader() {
   const current = words[Math.min(index, words.length - 1)] ?? "";
   const { before, pivot, after } = getDisplayParts(current);
   const progress = words.length ? ((index + 1) / words.length) * 100 : 0;
-
-  // Sum of pause multipliers (caches to avoid O(n) every render of slider)
-  const totalUnits = useMemo(
-    () => words.reduce((s, w) => s + pauseMultiplier(w), 0),
-    [words]
-  );
-  const remainingUnits = useMemo(() => {
-    let s = 0;
-    for (let i = index; i < words.length; i++) s += pauseMultiplier(words[i]);
-    return s;
-  }, [words, index]);
 
   const totalMs = totalUnits * baseDelay;
   const remainingMs = remainingUnits * baseDelay;
