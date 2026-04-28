@@ -13,7 +13,7 @@ async function parsePdf(buffer: Buffer): Promise<string> {
     data: uint8,
     isEvalSupported: false,
     useSystemFonts: true,
-  });
+  } as any);
   const pdf = await loadingTask.promise;
 
   const pageTexts: string[] = [];
