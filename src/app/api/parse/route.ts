@@ -4,35 +4,6 @@ import mammoth from "mammoth";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-async function parsePdf(buffer: Buffer): Promise<string> {
-  // Dynamic import of pdfjs-dist legacy build for Node.js
-  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-
-  const uint8 = new Uint8Array(buffer);
-  const loadingTask = pdfjs.getDocument({
-    data: uint8,
-    isEvalSupported: false,
-    useSystemFonts: true,
-  } as any);
-  const pdf = await loadingTask.promise;
-
-  const pageTexts: string[] = [];
-  for (let i = 1; i <= pdf.numPages; i++) {
-    const page = await pdf.getPage(i);
-    const content = await page.getTextContent();
-    const strings = content.items
-      .map((item: unknown) => {
-        if (typeof item === "object" && item !== null && "str" in item) {
-          return (item as { str: string }).str;
-        }
-        return "";
-      })
-      .filter(Boolean);
-    pageTexts.push(strings.join(" "));
-  }
-  return pageTexts.join("\n\n");
-}
-
 async function parseDocx(buffer: Buffer): Promise<string> {
   const result = await mammoth.extractRawText({ buffer });
   return result.value;
@@ -53,7 +24,12 @@ export async function POST(req: NextRequest) {
 
     let text = "";
     if (name.endsWith(".pdf") || type === "application/pdf") {
-      text = await parsePdf(buffer);
+      // PDF parsing should be performed client-side using `pdfjs-dist`.
+      // Return a clear error so the frontend can fall back to client parsing.
+      return NextResponse.json(
+        { error: "PDF parsing is not supported on the server. Parse PDFs in the browser." },
+        { status: 422 }
+      );
     } else if (
       name.endsWith(".docx") ||
       name.endsWith(".doc") ||

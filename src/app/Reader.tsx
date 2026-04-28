@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import * as pdfjsLib from "pdfjs-dist";
 
 type Mode = "input" | "reader";
 
@@ -94,19 +95,44 @@ export default function Reader() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const timerRef = useRef<number | null>(null);
 
+  // Client-side PDF reader using pdfjs-dist
+  async function readPDF(file: File) {
+    const arrayBuffer = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+
+    let text = "";
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const page = await pdf.getPage(i);
+      const content = await page.getTextContent();
+      text += content.items.map((item: any) => item.str).join(" ");
+    }
+    return text;
+  }
+
   // ---- File handling ----
   const handleFile = useCallback(async (file: File) => {
     setParseError(null);
     setParsing(true);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/parse", { method: "POST", body: fd });
-      const data = (await res.json()) as { text?: string; error?: string };
-      if (!res.ok || !data.text) {
-        throw new Error(data.error || "Failed to parse file");
+      const name = file.name.toLowerCase();
+      const type = file.type.toLowerCase();
+
+      let text = "";
+      if (name.endsWith(".pdf") || type === "application/pdf") {
+        // Parse PDFs on the client because pdfjs relies on browser APIs
+        text = await readPDF(file);
+      } else {
+        const fd = new FormData();
+        fd.append("file", file);
+        const res = await fetch("/api/parse", { method: "POST", body: fd });
+        const data = (await res.json()) as { text?: string; error?: string };
+        if (!res.ok || !data.text) {
+          throw new Error(data.error || "Failed to parse file");
+        }
+        text = data.text;
       }
-      const tokens = tokenize(data.text);
+
+      const tokens = tokenize(text);
       if (tokens.length === 0) throw new Error("No readable text found in file.");
       setWords(tokens);
       setIndex(0);
