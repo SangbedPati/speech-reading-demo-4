@@ -93,6 +93,7 @@ export default function Reader() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const timerRef = useRef<number | null>(null);
+  const lastTapAtRef = useRef(0);
 
   // Client-side PDF reader using pdfjs-dist
   async function readPDF(file: File) {
@@ -223,6 +224,10 @@ export default function Reader() {
     setIndex(0);
   }, []);
 
+  const pausePlayback = useCallback(() => {
+    setPlaying(false);
+  }, []);
+
   const skip = useCallback(
     (delta: number) => {
       setIndex((i) => Math.min(words.length - 1, Math.max(0, i + delta)));
@@ -250,6 +255,15 @@ export default function Reader() {
     document.addEventListener("fullscreenchange", onChange);
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
+
+  const onReaderTouchEnd = useCallback(() => {
+    if (!fullscreen) return;
+    const now = Date.now();
+    if (now - lastTapAtRef.current < 280) {
+      pausePlayback();
+    }
+    lastTapAtRef.current = now;
+  }, [fullscreen, pausePlayback]);
 
   // ---- Keyboard shortcuts ----
   useEffect(() => {
@@ -326,42 +340,48 @@ export default function Reader() {
       ref={containerRef}
       className="flex flex-col w-full min-h-screen bg-[#0b0f0d] text-slate-100 select-none"
     >
-      {/* Top bar */}
-      <header className="flex items-center justify-between px-4 sm:px-8 py-4 border-b border-white/5">
-        <div className="flex items-center gap-2">
-          <LogoMark />
-          <span className="font-semibold tracking-tight text-lg">SpeedRead</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => {
-              setPlaying(false);
-              setMode("input");
-            }}
-            className="text-sm text-slate-400 hover:text-white transition px-3 py-1.5 rounded-md hover:bg-white/5"
-          >
-            New text
-          </button>
-          <button
-            onClick={toggleFullscreen}
-            title="Toggle fullscreen (F)"
-            className="text-sm text-slate-400 hover:text-white transition px-3 py-1.5 rounded-md hover:bg-white/5 flex items-center gap-1.5"
-          >
-            {fullscreen ? <IconMinimize /> : <IconMaximize />}
-            <span className="hidden sm:inline">
-              {fullscreen ? "Exit fullscreen" : "Fullscreen"}
-            </span>
-          </button>
-        </div>
-      </header>
+      {!fullscreen && (
+        <header className="flex items-center justify-between px-4 sm:px-8 py-4 border-b border-white/5">
+          <div className="flex items-center gap-2">
+            <LogoMark />
+            <span className="font-semibold tracking-tight text-lg">SpeedRead</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => {
+                setPlaying(false);
+                setMode("input");
+              }}
+              className="text-sm text-slate-400 hover:text-white transition px-3 py-1.5 rounded-md hover:bg-white/5"
+            >
+              New text
+            </button>
+            <button
+              onClick={toggleFullscreen}
+              title="Toggle fullscreen (F)"
+              className="text-sm text-slate-400 hover:text-white transition px-3 py-1.5 rounded-md hover:bg-white/5 flex items-center gap-1.5"
+            >
+              {fullscreen ? <IconMinimize /> : <IconMaximize />}
+              <span className="hidden sm:inline">
+                {fullscreen ? "Exit fullscreen" : "Fullscreen"}
+              </span>
+            </button>
+          </div>
+        </header>
+      )}
 
       {/* Reader area */}
-      <main className="flex-1 flex flex-col items-center justify-center px-4 relative">
-        {/* ORP guideline */}
+      <main
+        className={`flex-1 flex flex-col items-center justify-center relative ${fullscreen ? "px-2" : "px-4"}`}
+        onDoubleClick={fullscreen ? pausePlayback : undefined}
+        onTouchEnd={onReaderTouchEnd}
+      >
         <div className="relative w-full max-w-5xl flex items-center justify-center">
-          <div className="absolute inset-x-0 top-0 bottom-0 flex items-center justify-center pointer-events-none">
-            <div className="w-px h-12 sm:h-20 bg-emerald-500/20" />
-          </div>
+          {!fullscreen && (
+            <div className="absolute inset-x-0 top-0 bottom-0 flex items-center justify-center pointer-events-none">
+              <div className="w-px h-12 sm:h-20 bg-emerald-500/20" />
+            </div>
+          )}
           <WordDisplay
             before={before}
             pivot={pivot}
@@ -370,95 +390,94 @@ export default function Reader() {
           />
         </div>
 
-        {/* Progress */}
-        <div className="w-full max-w-3xl mt-12 px-2">
-          <div className="h-1.5 w-full bg-white/5 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-emerald-500 transition-[width] duration-150"
-              style={{ width: `${progress}%` }}
-            />
+        {!fullscreen && (
+          <div className="w-full max-w-3xl mt-12 px-2">
+            <div className="h-1.5 w-full bg-white/5 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-emerald-500 transition-[width] duration-150"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
+            <div className="flex justify-between items-center text-xs text-slate-400 mt-2 tabular-nums">
+              <span>
+                {Math.min(index + 1, words.length)} / {words.length} words
+              </span>
+              <span className="text-slate-300">
+                <span className="text-emerald-400">{formatDuration(remainingMs)}</span>
+                <span className="text-slate-500"> left · </span>
+                <span>{formatDuration(totalMs)}</span>
+                <span className="text-slate-500"> total</span>
+              </span>
+              <span>{Math.round(progress)}%</span>
+            </div>
           </div>
-          <div className="flex justify-between items-center text-xs text-slate-400 mt-2 tabular-nums">
-            <span>
-              {Math.min(index + 1, words.length)} / {words.length} words
-            </span>
-            <span className="text-slate-300">
-              <span className="text-emerald-400">{formatDuration(remainingMs)}</span>
-              <span className="text-slate-500"> left · </span>
-              <span>{formatDuration(totalMs)}</span>
-              <span className="text-slate-500"> total</span>
-            </span>
-            <span>{Math.round(progress)}%</span>
-          </div>
-        </div>
+        )}
       </main>
 
-      {/* Controls */}
-      <footer className="px-4 sm:px-8 py-5 border-t border-white/5 bg-black/30 backdrop-blur">
-        <div className="max-w-5xl mx-auto flex flex-col gap-4">
-          {/* Playback row */}
-          <div className="flex items-center justify-center gap-3">
-            <ControlButton title="Restart" onClick={restart}>
-              <IconRestart />
-            </ControlButton>
-            <ControlButton title="Back 10 words (←)" onClick={() => skip(-10)}>
-              <IconBack />
-            </ControlButton>
-            <button
-              onClick={togglePlay}
-              title="Play / Pause (Space)"
-              className="w-14 h-14 rounded-full bg-emerald-500 hover:bg-emerald-400 active:scale-95 transition flex items-center justify-center text-black shadow-lg shadow-emerald-500/20"
-            >
-              {playing ? <IconPause /> : <IconPlay />}
-            </button>
-            <ControlButton title="Forward 10 words (→)" onClick={() => skip(10)}>
-              <IconForward />
-            </ControlButton>
-            <ControlButton title="Toggle fullscreen (F)" onClick={toggleFullscreen}>
-              {fullscreen ? <IconMinimize /> : <IconMaximize />}
-            </ControlButton>
-          </div>
-
-          {/* Sliders */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <SliderRow
-                label="Speed"
-                value={wpm}
-                suffix="WPM"
-                min={100}
-                max={1000}
-                step={10}
-                onChange={setWpm}
-              />
-              <div className="mt-1.5 ml-[5.5rem] text-[11px] text-slate-400 tabular-nums">
-                Estimated read time:{" "}
-                <span className="text-emerald-400 font-medium">
-                  {formatDuration(totalMs)}
-                </span>
-                <span className="text-slate-500">
-                  {" "}
-                  · {formatDuration(remainingMs)} remaining
-                </span>
-              </div>
+      {!fullscreen && (
+        <footer className="px-4 sm:px-8 py-5 border-t border-white/5 bg-black/30 backdrop-blur">
+          <div className="max-w-5xl mx-auto flex flex-col gap-4">
+            <div className="flex items-center justify-center gap-3">
+              <ControlButton title="Restart" onClick={restart}>
+                <IconRestart />
+              </ControlButton>
+              <ControlButton title="Back 10 words (←)" onClick={() => skip(-10)}>
+                <IconBack />
+              </ControlButton>
+              <button
+                onClick={togglePlay}
+                title="Play / Pause (Space)"
+                className="w-14 h-14 rounded-full bg-emerald-500 hover:bg-emerald-400 active:scale-95 transition flex items-center justify-center text-black shadow-lg shadow-emerald-500/20"
+              >
+                {playing ? <IconPause /> : <IconPlay />}
+              </button>
+              <ControlButton title="Forward 10 words (→)" onClick={() => skip(10)}>
+                <IconForward />
+              </ControlButton>
+              <ControlButton title="Toggle fullscreen (F)" onClick={toggleFullscreen}>
+                {fullscreen ? <IconMinimize /> : <IconMaximize />}
+              </ControlButton>
             </div>
-            <SliderRow
-              label="Text size"
-              value={fontSize}
-              suffix="px"
-              min={28}
-              max={220}
-              step={2}
-              onChange={setFontSize}
-            />
-          </div>
 
-          {/* Hints */}
-          <div className="text-[11px] text-slate-500 text-center">
-            Space: play / pause · ← / → : skip 10 · + / − : speed · F: fullscreen
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <SliderRow
+                  label="Speed"
+                  value={wpm}
+                  suffix="WPM"
+                  min={100}
+                  max={1000}
+                  step={10}
+                  onChange={setWpm}
+                />
+                <div className="mt-1.5 ml-[5.5rem] text-[11px] text-slate-400 tabular-nums">
+                  Estimated read time:{" "}
+                  <span className="text-emerald-400 font-medium">
+                    {formatDuration(totalMs)}
+                  </span>
+                  <span className="text-slate-500">
+                    {" "}
+                    · {formatDuration(remainingMs)} remaining
+                  </span>
+                </div>
+              </div>
+              <SliderRow
+                label="Text size"
+                value={fontSize}
+                suffix="px"
+                min={28}
+                max={220}
+                step={2}
+                onChange={setFontSize}
+              />
+            </div>
+
+            <div className="text-[11px] text-slate-500 text-center">
+              Space: play / pause · ← / → : skip 10 · + / − : speed · F: fullscreen · Double tap: pause
+            </div>
           </div>
-        </div>
-      </footer>
+        </footer>
+      )}
     </div>
   );
 }
