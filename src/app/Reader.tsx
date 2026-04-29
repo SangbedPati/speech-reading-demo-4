@@ -100,9 +100,12 @@ export default function Reader() {
     // Dynamically import pdfjs only when needed on the client
     const pdfjsLib = await import("pdfjs-dist");
     
-    // Set up worker for first use
+    // Set up worker for first use - use local worker from package
     if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
-      pdfjsLib.GlobalWorkerOptions.workerSrc = `//cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.js`;
+      pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+        "pdfjs-dist/build/pdf.worker.min.mjs",
+        import.meta.url
+      ).toString();
     }
 
     const arrayBuffer = await file.arrayBuffer();
@@ -260,10 +263,10 @@ export default function Reader() {
     if (!fullscreen) return;
     const now = Date.now();
     if (now - lastTapAtRef.current < 280) {
-      pausePlayback();
+      togglePlay();
     }
     lastTapAtRef.current = now;
-  }, [fullscreen, pausePlayback]);
+  }, [fullscreen, togglePlay]);
 
   // ---- Keyboard shortcuts ----
   useEffect(() => {
@@ -373,15 +376,23 @@ export default function Reader() {
       {/* Reader area */}
       <main
         className={`flex-1 flex flex-col items-center justify-center relative ${fullscreen ? "px-2" : "px-4"}`}
-        onDoubleClick={fullscreen ? pausePlayback : undefined}
+        onDoubleClick={togglePlay}
         onTouchEnd={onReaderTouchEnd}
       >
-        <div className="relative w-full max-w-5xl flex items-center justify-center">
+        <div className="relative w-full max-w-5xl flex flex-col items-center justify-center gap-8">
           {!fullscreen && (
             <div className="absolute inset-x-0 top-0 bottom-0 flex items-center justify-center pointer-events-none">
-              <div className="w-px h-12 sm:h-20 bg-emerald-500/20" />
+              <div className="w-px h-12 sm:h-20 bg-transparent" />
             </div>
           )}
+          
+          {/* Full text box */}
+          {!fullscreen && (
+            <div className="w-full max-w-2xl bg-white/[0.03] border border-white/10 rounded-lg p-4 sm:p-6 text-sm text-slate-300 leading-relaxed max-h-48 overflow-y-auto scroll-smooth" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
+              <FullTextDisplay words={words} currentIndex={index} />
+            </div>
+          )}
+          
           <WordDisplay
             before={before}
             pivot={pivot}
@@ -473,7 +484,7 @@ export default function Reader() {
             </div>
 
             <div className="text-[11px] text-slate-500 text-center">
-              Space: play / pause · ← / → : skip 10 · + / − : speed · F: fullscreen · Double tap: pause
+              Space: play / pause · ← / → : skip 10 · + / − : speed · F: fullscreen · Double tap/click: play / pause
             </div>
           </div>
         </footer>
@@ -514,6 +525,33 @@ function WordDisplay({
           {after}
         </span>
       </div>
+    </div>
+  );
+}
+
+function FullTextDisplay({
+  words,
+  currentIndex,
+}: {
+  words: string[];
+  currentIndex: number;
+}) {
+  return (
+    <div className="w-full">
+      {words.map((word, idx) => (
+        <span
+          key={idx}
+          className={`${
+            idx === currentIndex
+              ? "text-emerald-400 font-semibold bg-emerald-500/10 px-1 py-0.5 rounded"
+              : idx < currentIndex
+              ? "text-slate-500"
+              : "text-slate-300"
+          } transition-all`}
+        >
+          {word}{" "}
+        </span>
+      ))}
     </div>
   );
 }
