@@ -34,15 +34,11 @@ function tokenize(text: string): string[] {
   return out;
 }
 
-// Compute the Optimal Recognition Point index for a word
+// Compute the middle character index for a word
 function orpIndex(word: string): number {
   const len = word.length;
   if (len <= 1) return 0;
-  if (len <= 2) return 0;
-  if (len <= 5) return 1;
-  if (len <= 9) return 2;
-  if (len <= 13) return 3;
-  return 4;
+  return Math.floor(len / 2);
 }
 
 // Stripped-down word for ORP highlighting (ignore leading punctuation)
@@ -94,6 +90,7 @@ export default function Reader() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const timerRef = useRef<number | null>(null);
   const lastTapAtRef = useRef(0);
+  const fullTextRef = useRef<HTMLDivElement | null>(null);
 
   // Client-side PDF reader using pdfjs-dist
   async function readPDF(file: File) {
@@ -300,6 +297,27 @@ export default function Reader() {
     return () => window.removeEventListener("keydown", onKey);
   }, [mode, togglePlay, skip, toggleFullscreen]);
 
+  // Auto-scroll the full text display to keep current word visible
+  useEffect(() => {
+    if (fullTextRef.current && words.length > 0) {
+      const currentWords = fullTextRef.current.querySelectorAll('span');
+      if (currentWords[index]) {
+        const word = currentWords[index] as HTMLElement;
+        const container = fullTextRef.current;
+        const wordTop = word.offsetTop;
+        const wordBottom = wordTop + word.offsetHeight;
+        const containerTop = container.scrollTop;
+        const containerBottom = containerTop + container.clientHeight;
+        
+        if (wordTop < containerTop) {
+          container.scrollTop = wordTop - 20;
+        } else if (wordBottom > containerBottom) {
+          container.scrollTop = wordBottom - container.clientHeight + 20;
+        }
+      }
+    }
+  }, [index, words]);
+
   // ---- Compute reader values (must be before conditional render) ----
   // Sum of pause multipliers (caches to avoid O(n) every render of slider)
   const totalUnits = useMemo(
@@ -388,7 +406,7 @@ export default function Reader() {
           
           {/* Full text box */}
           {!fullscreen && (
-            <div className="w-full max-w-2xl bg-white/[0.03] border border-white/10 rounded-lg p-4 sm:p-6 text-sm text-slate-300 leading-relaxed max-h-48 overflow-y-auto scroll-smooth" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
+            <div ref={fullTextRef} className="w-full max-w-2xl bg-white/[0.03] border border-white/10 rounded-lg p-4 sm:p-6 text-sm text-slate-300 leading-relaxed max-h-48 overflow-y-auto scroll-smooth" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
               <FullTextDisplay words={words} currentIndex={index} />
             </div>
           )}
