@@ -9,6 +9,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { saveText, getRecentTexts, SavedText } from "@/lib/db";
+import Link from 'next/link';
 
 type Mode = "input" | "reader";
 
@@ -83,6 +85,7 @@ export default function Reader() {
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [wpm, setWpm] = useState(300);
+  const [chunkSize, setChunkSize] = useState(1);
   const [fontSize, setFontSize] = useState(72); // px
   const [fullscreen, setFullscreen] = useState(false);
 
@@ -145,6 +148,8 @@ export default function Reader() {
       setWords(tokens);
       setIndex(0);
       setMode("reader");
+      // Save text
+      saveText(file.name, text).catch(console.error);
     } catch (err) {
       setParseError(err instanceof Error ? err.message : "Failed to parse file");
     } finally {
@@ -174,6 +179,7 @@ export default function Reader() {
     setWords(tokens);
     setIndex(0);
     setMode("reader");
+    saveText("Pasted text " + new Date().toLocaleDateString(), pasted).catch(console.error);
   };
 
   // ---- Playback ----
@@ -195,19 +201,24 @@ export default function Reader() {
       setPlaying(false);
       return;
     }
-    const word = words[index] ?? "";
-    const delay = baseDelay * pauseMultiplier(word);
+    const currentChunk = words.slice(index, index + chunkSize);
+    let chunkPauseMultiplier = 0;
+    for (const w of currentChunk) {
+      chunkPauseMultiplier += pauseMultiplier(w);
+    }
+    const delay = baseDelay * chunkPauseMultiplier;
+
     timerRef.current = window.setTimeout(() => {
       setIndex((i) => {
-        if (i + 1 >= words.length) {
+        if (i + chunkSize >= words.length) {
           setPlaying(false);
           return i;
         }
-        return i + 1;
+        return i + chunkSize;
       });
     }, delay);
     return () => stopTimer();
-  }, [playing, index, baseDelay, words, stopTimer]);
+  }, [playing, index, baseDelay, words, chunkSize, stopTimer]);
 
   const togglePlay = useCallback(() => {
     if (words.length === 0) return;
@@ -345,13 +356,15 @@ export default function Reader() {
         onFileInput={onFileInput}
         parsing={parsing}
         error={parseError}
+        setWords={setWords}
+        setIndex={setIndex}
+        setMode={setMode}
       />
     );
   }
 
-  const current = words[Math.min(index, words.length - 1)] ?? "";
-  const { before, pivot, after } = getDisplayParts(current);
-  const progress = words.length ? ((index + 1) / words.length) * 100 : 0;
+  const currentChunk = words.slice(Math.min(index, words.length - 1), index + chunkSize);
+  const progress = words.length ? ((index + currentChunk.length) / words.length) * 100 : 0;
 
   const totalMs = totalUnits * baseDelay;
   const remainingMs = remainingUnits * baseDelay;
@@ -407,14 +420,12 @@ export default function Reader() {
           {/* Full text box */}
           {!fullscreen && (
             <div ref={fullTextRef} className="w-full max-w-2xl bg-white/[0.03] border border-white/10 rounded-lg p-4 sm:p-6 text-sm text-slate-300 leading-relaxed max-h-48 overflow-y-auto scroll-smooth" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
-              <FullTextDisplay words={words} currentIndex={index} />
+              <FullTextDisplay words={words} currentIndex={index} chunkSize={chunkSize} />
             </div>
           )}
           
           <WordDisplay
-            before={before}
-            pivot={pivot}
-            after={after}
+            chunk={currentChunk}
             fontSize={fontSize}
           />
         </div>
@@ -490,15 +501,26 @@ export default function Reader() {
                   </span>
                 </div>
               </div>
-              <SliderRow
-                label="Text size"
-                value={fontSize}
-                suffix="px"
-                min={28}
-                max={220}
-                step={2}
-                onChange={setFontSize}
-              />
+              <div className="flex flex-col gap-4">
+                <SliderRow
+                  label="Text size"
+                  value={fontSize}
+                  suffix="px"
+                  min={28}
+                  max={220}
+                  step={2}
+                  onChange={setFontSize}
+                />
+                <SliderRow
+                  label="Words"
+                  value={chunkSize}
+                  suffix=""
+                  min={1}
+                  max={7}
+                  step={2}
+                  onChange={setChunkSize}
+                />
+              </div>
             </div>
 
             <div className="text-[11px] text-slate-500 text-center">
@@ -514,35 +536,54 @@ export default function Reader() {
 /* ---------- Subcomponents ---------- */
 
 function WordDisplay({
-  before,
-  pivot,
-  after,
+  chunk,
   fontSize,
 }: {
-  before: string;
-  pivot: string;
-  after: string;
+  chunk: string[];
   fontSize: number;
 }) {
-  // Use a monospace-like layout by aligning the pivot to center via grid
+  if (chunk.length === 1) {
+    const { before, pivot, after } = getDisplayParts(chunk[0]);
+    return (
+      <div
+        className="font-bold tracking-tight w-full text-center leading-none"
+        style={{
+          fontSize: `${fontSize}px`,
+          fontFamily:
+            'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
+        }}
+      >
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center w-full">
+          <span className="text-right text-slate-100 whitespace-pre pr-0">
+            {before}
+          </span>
+          <span className="text-emerald-400 whitespace-pre">{pivot}</span>
+          <span className="text-left text-slate-100 whitespace-pre pl-0">
+            {after}
+          </span>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
-      className="font-bold tracking-tight w-full text-center leading-none"
+      className="font-bold tracking-tight w-full text-center leading-normal max-w-[90vw]"
       style={{
-        fontSize: `${fontSize}px`,
-        fontFamily:
-          'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
+        fontSize: `${fontSize * 0.8}px`, // slightly smaller for multi-word
       }}
     >
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center w-full">
-        <span className="text-right text-slate-100 whitespace-pre pr-0">
-          {before}
-        </span>
-        <span className="text-emerald-400 whitespace-pre">{pivot}</span>
-        <span className="text-left text-slate-100 whitespace-pre pl-0">
-          {after}
-        </span>
-      </div>
+      {chunk.map((w, i) => {
+        const isMiddle = i === Math.floor(chunk.length / 2);
+        return (
+          <span 
+            key={i} 
+            className={`mx-[0.2em] transition-colors duration-200 ${isMiddle ? "text-emerald-400 scale-105 inline-block" : "text-slate-300"}`}
+          >
+            {w}
+          </span>
+        );
+      })}
     </div>
   );
 }
@@ -550,26 +591,31 @@ function WordDisplay({
 function FullTextDisplay({
   words,
   currentIndex,
+  chunkSize,
 }: {
   words: string[];
   currentIndex: number;
+  chunkSize: number;
 }) {
   return (
     <div className="w-full">
-      {words.map((word, idx) => (
-        <span
-          key={idx}
-          className={`${
-            idx === currentIndex
-              ? "text-emerald-400 font-semibold bg-emerald-500/10 px-1 py-0.5 rounded"
-              : idx < currentIndex
-              ? "text-slate-500"
-              : "text-slate-300"
-          } transition-all`}
-        >
-          {word}{" "}
-        </span>
-      ))}
+      {words.map((word, idx) => {
+        const isCurrent = idx >= currentIndex && idx < currentIndex + chunkSize;
+        return (
+          <span
+            key={idx}
+            className={`${
+              isCurrent
+                ? "text-emerald-400 font-semibold bg-emerald-500/10 px-1 py-0.5 rounded"
+                : idx < currentIndex
+                ? "text-slate-500"
+                : "text-slate-300"
+            } transition-all`}
+          >
+            {word}{" "}
+          </span>
+        );
+      })}
     </div>
   );
 }
@@ -646,6 +692,9 @@ function InputView({
   onFileInput,
   parsing,
   error,
+  setWords,
+  setIndex,
+  setMode,
 }: {
   pasted: string;
   setPasted: (s: string) => void;
@@ -658,7 +707,59 @@ function InputView({
   onFileInput: (e: ChangeEvent<HTMLInputElement>) => void;
   parsing: boolean;
   error: string | null;
+  setWords: (w: string[]) => void;
+  setIndex: (i: number) => void;
+  setMode: (m: Mode) => void;
 }) {
+  const [recentTexts, setRecentTexts] = useState<SavedText[]>([]);
+  const [rewriteInput, setRewriteInput] = useState("");
+  const [rewriteOutput, setRewriteOutput] = useState("");
+  const [rewriting, setRewriting] = useState(false);
+
+  useEffect(() => {
+    getRecentTexts().then((data) => {
+      if (data) setRecentTexts(data);
+    });
+  }, []);
+
+  const handleRewrite = () => {
+    if (!rewriteInput) return;
+    const prompt = `You are an expert educational writer and simplifier.
+
+Your task is to rewrite any text, article, notes, or passage that I provide into a clear, detailed, and easy-to-understand essay.
+
+Follow these rules exactly:
+
+1. Rewrite everything in essay form only.
+2. Do not use bullet points, numbering, symbols, tables, or headings unless I specifically ask for them.
+3. Preserve every important idea, fact, explanation, and nuance from the original text.
+4. Do not omit any key point, even if it seems small.
+5. Explain the content in very simple English that a 15-year-old student can easily understand.
+6. Avoid jargon, difficult vocabulary, and overly academic language.
+7. If a technical term must be used, explain it immediately in simple words.
+8. Add clear and relatable examples wherever helpful so that even a 10-year-old can understand the concept.
+9. Expand the explanation when needed to make difficult ideas easier to grasp.
+10. Make the writing detailed, smooth, and logically connected.
+11. Use short and clear sentences.
+12. Do not add unnecessary fluff, motivational language, or unrelated information.
+13. Do not use decorative symbols, emojis, or special formatting.
+14. Keep the tone educational, natural, and easy to read.
+15. The final output should feel like a well-written textbook explanation that is both detailed and simple.
+
+When I provide text, rewrite it according to these instructions.:\n\n` + rewriteInput;
+    const url = `https://chatgpt.com/?q=${encodeURIComponent(prompt)}`;
+    window.open(url, "_blank");
+  };
+
+  const loadRecentText = (text: SavedText) => {
+    const tokens = tokenize(text.content);
+    if (tokens.length > 0) {
+      setWords(tokens);
+      setIndex(0);
+      setMode("reader");
+    }
+  };
+
   return (
     <div className="min-h-screen w-full flex flex-col">
       <header className="flex items-center justify-between px-6 sm:px-10 py-5">
@@ -666,22 +767,27 @@ function InputView({
           <LogoMark />
           <span className="font-semibold tracking-tight text-xl">SpeedRead</span>
         </div>
-        <a
-          href="https://en.wikipedia.org/wiki/Rapid_serial_visual_presentation"
-          target="_blank"
-          rel="noreferrer"
-          className="text-xs text-slate-400 hover:text-white transition"
-        >
-          What is RSVP?
-        </a>
+        <div className="flex gap-4 items-center">
+          <Link href="/dashboard" className="text-xs text-emerald-400 hover:text-emerald-300 transition">
+            Dashboard
+          </Link>
+          <a
+            href="https://en.wikipedia.org/wiki/Rapid_serial_visual_presentation"
+            target="_blank"
+            rel="noreferrer"
+            className="text-xs text-slate-400 hover:text-white transition"
+          >
+            What is RSVP?
+          </a>
+        </div>
       </header>
 
-      <main className="flex-1 flex items-center justify-center px-4 py-10">
-        <div className="w-full max-w-3xl">
-          <h1 className="text-center text-4xl sm:text-5xl font-bold tracking-tight">
+      <main className="flex-1 px-4 py-10 w-full max-w-7xl mx-auto flex flex-col md:flex-row gap-8 items-start">
+        <div className="flex-1 w-full flex flex-col">
+          <h1 className="text-center md:text-left text-4xl sm:text-5xl font-bold tracking-tight">
             Read <span className="text-emerald-400">faster</span>.
           </h1>
-          <p className="text-center mt-3 text-slate-400">
+          <p className="text-center md:text-left mt-3 text-slate-400">
             Upload a PDF, DOCX, or paste text. SpeedRead shows one word at a
             time so your eyes barely have to move.
           </p>
@@ -744,7 +850,7 @@ function InputView({
             <div className="mt-4 text-sm text-red-400 text-center">{error}</div>
           )}
 
-          <div className="mt-6 flex justify-center">
+          <div className="mt-6 flex justify-center md:justify-start">
             <button
               onClick={onStart}
               disabled={parsing}
@@ -752,6 +858,69 @@ function InputView({
             >
               Start reading →
             </button>
+          </div>
+
+          {/* Recent Files Section */}
+          <div className="mt-12 p-6 rounded-2xl border border-white/10 bg-white/[0.02]">
+            <h3 className="text-lg font-semibold text-emerald-400 mb-4 uppercase tracking-wider text-sm">
+              Recent Texts
+            </h3>
+            {recentTexts.length === 0 ? (
+              <p className="text-slate-500 text-sm">No recent texts found. Log in to save texts!</p>
+            ) : (
+              <ul className="space-y-3">
+                {recentTexts.map((rt) => (
+                  <li key={rt.id}>
+                    <button
+                      onClick={() => loadRecentText(rt)}
+                      className="w-full text-left p-3 rounded-lg hover:bg-white/5 border border-transparent hover:border-white/10 transition group flex justify-between items-center"
+                    >
+                      <div>
+                        <div className="font-medium text-slate-200 truncate max-w-[200px] sm:max-w-xs">{rt.title}</div>
+                        <div className="text-xs text-slate-500 mt-1">{new Date(rt.created_at).toLocaleDateString()}</div>
+                      </div>
+                      <IconPlay className="w-5 h-5 text-emerald-500 opacity-0 group-hover:opacity-100 transition" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+
+        {/* ChatGPT Rewriter Section */}
+        <div className="w-full md:w-80 lg:w-96 shrink-0 mt-8 md:mt-0 flex flex-col">
+          <div className="p-6 rounded-3xl border border-emerald-500/30 bg-emerald-500/5 h-full min-h-[500px] flex flex-col relative overflow-hidden">
+            <div className="absolute top-0 right-0 p-4 opacity-10">
+              <IconChatGPT />
+            </div>
+            <h3 className="text-xl font-bold text-emerald-400 mb-4 relative z-10">
+              Rewrite using ChatGPT
+            </h3>
+            
+            <textarea
+              value={rewriteInput}
+              onChange={(e) => setRewriteInput(e.target.value)}
+              placeholder="Paste text you want to rewrite and improve..."
+              className="w-full h-32 rounded-xl bg-black/40 border border-emerald-500/20 focus:border-emerald-500/60 focus:outline-none p-4 text-slate-100 placeholder:text-slate-500 resize-y mb-4 relative z-10"
+            />
+            
+            <button
+              onClick={handleRewrite}
+              disabled={!rewriteInput}
+              className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-bold transition shadow-lg shadow-emerald-500/20 relative z-10"
+            >
+              Open in ChatGPT ↗
+            </button>
+
+            <div className="mt-6 flex-1 flex flex-col relative z-10">
+              <p className="text-xs text-slate-400 italic">
+                Clicking the button will open a new tab with ChatGPT and pre-fill a prompt to rewrite your text.
+              </p>
+              <p className="text-xs text-slate-400 italic mt-3">
+                Note: You must manually copy the rewritten result from ChatGPT and paste it back here to read it.
+              </p>
+            </div>
           </div>
         </div>
       </main>
@@ -773,9 +942,9 @@ function LogoMark() {
   );
 }
 
-function IconPlay() {
+function IconPlay({ className }: { className?: string }) {
   return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+    <svg className={className} width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
       <path d="M8 5v14l11-7z" />
     </svg>
   );
@@ -827,6 +996,14 @@ function IconUpload() {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <path d="M12 16V4M6 10l6-6 6 6M4 20h16" />
+    </svg>
+  );
+}
+
+function IconChatGPT({ className }: { className?: string }) {
+  return (
+    <svg className={className} width="64" height="64" viewBox="0 0 24 24" fill="currentColor">
+      <path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.073zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.8956zm16.0993 3.8558L12.5973 8.3829l2.0343-1.1732a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.3927-.6813zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L8.8073 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.699 5.4636a.7948.7948 0 0 0-.3927.6813v6.7181zM14.4533 11.2335L12 9.8184l-2.4533 1.4151v2.8347l2.4533 1.4151 2.4533-1.4151v-2.8347z"/>
     </svg>
   );
 }
