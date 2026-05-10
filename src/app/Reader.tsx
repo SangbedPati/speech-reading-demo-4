@@ -747,8 +747,34 @@ Follow these rules exactly:
 15. The final output should feel like a well-written textbook explanation that is both detailed and simple.
 
 When I provide text, rewrite it according to these instructions.:\n\n` + rewriteInput;
-    const url = `https://chatgpt.com/?q=${encodeURIComponent(prompt)}`;
-    window.open(url, "_blank");
+    
+    // 1. Open the new tab immediately (100% synchronous with the click to bypass popup blockers)
+    window.open("https://chatgpt.com/", "_blank");
+
+    // 2. Copy to clipboard with a robust fallback
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(prompt).then(() => {
+          setRewriting(true);
+          setTimeout(() => setRewriting(false), 3000);
+        }).catch(err => console.error("Clipboard copy failed:", err));
+      } else {
+        // Fallback for older browsers or non-HTTPS local environments
+        const textArea = document.createElement("textarea");
+        textArea.value = prompt;
+        textArea.style.position = "fixed";
+        textArea.style.left = "-999999px";
+        document.body.appendChild(textArea);
+        textArea.focus();
+        textArea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textArea);
+        setRewriting(true);
+        setTimeout(() => setRewriting(false), 3000);
+      }
+    } catch (err) {
+      console.error("Failed to copy text: ", err);
+    }
   };
 
   const loadRecentText = (text: SavedText) => {
@@ -910,12 +936,12 @@ When I provide text, rewrite it according to these instructions.:\n\n` + rewrite
               disabled={!rewriteInput}
               className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-bold transition shadow-lg shadow-emerald-500/20 relative z-10"
             >
-              Open in ChatGPT ↗
+              {rewriting ? "Copied Prompt & Opened ↗" : "Copy Prompt & Open ChatGPT ↗"}
             </button>
 
             <div className="mt-6 flex-1 flex flex-col relative z-10">
               <p className="text-xs text-slate-400 italic">
-                Clicking the button will open a new tab with ChatGPT and pre-fill a prompt to rewrite your text.
+                Clicking the button will copy the prompt to your clipboard and open a new ChatGPT window. Just paste the prompt there!
               </p>
               <p className="text-xs text-slate-400 italic mt-3">
                 Note: You must manually copy the rewritten result from ChatGPT and paste it back here to read it.
