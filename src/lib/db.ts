@@ -49,3 +49,33 @@ export async function getRecentTexts() {
     return [];
   }
 }
+
+export async function deleteText(id: string) {
+  try {
+    if (typeof window !== 'undefined') {
+      const existing = localStorage.getItem(STORAGE_KEY);
+      if (existing) {
+        let texts = JSON.parse(existing) as SavedText[];
+        texts = texts.filter((t) => t.id !== id);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(texts));
+      }
+    }
+  } catch (error) {
+    console.error("Error deleting text:", error);
+  }
+}
+
+export async function renameText(id: string, newTitle: string) {
+  try {
+    if (typeof window !== 'undefined') {
+      const existing = localStorage.getItem(STORAGE_KEY);
+      if (existing) {
+        let texts = JSON.parse(existing) as SavedText[];
+        texts = texts.map((t) => (t.id === id ? { ...t, title: newTitle } : t));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(texts));
+      }
+    }
+  } catch (error) {
+    console.error("Error renaming text:", error);
+  }
+}
