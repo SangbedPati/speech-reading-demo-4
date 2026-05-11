@@ -729,7 +729,7 @@ Your task is to rewrite any text, article, notes, or passage that I provide into
 Follow these rules exactly:
 
 1. Rewrite everything in essay form only.
-2. Do not use bullet points, numbering, symbols, tables, or headings unless I specifically ask for them.
+2. Do not use bullet points, numbering, symbols, tables, or headings or - words like example elep-hant unless I specifically ask for them.
 3. Preserve every important idea, fact, explanation, and nuance from the original text.
 4. Do not omit any key point, even if it seems small.
 5. Explain the content in very simple English that a 15-year-old student can easily understand.
