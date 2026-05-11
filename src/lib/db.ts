@@ -2,26 +2,33 @@ import { auth } from './firebase';
 
 export interface SavedText {
   id: string;
-  user_id: string;
+  user_id?: string;
   title: string;
   content: string;
   created_at: string;
 }
 
-export async function saveText(title: string, content: string) {
-  const user = auth.currentUser;
-  if (!user) return null;
+const STORAGE_KEY = 'speedread_recent_texts';
 
+export async function saveText(title: string, content: string) {
   try {
-    const res = await fetch('/api/db/save', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ uid: user.uid, title, content }),
-    });
+    const newText: SavedText = {
+      id: crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(),
+      title,
+      content,
+      created_at: new Date().toISOString(),
+    };
     
-    if (!res.ok) throw new Error('Failed to save text');
-    const { data } = await res.json();
-    return data as SavedText;
+    // In browser environment
+    if (typeof window !== 'undefined') {
+      const existing = localStorage.getItem(STORAGE_KEY);
+      let texts: SavedText[] = existing ? JSON.parse(existing) : [];
+      
+      // Add to beginning and keep only top 20
+      texts = [newText, ...texts].slice(0, 20);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(texts));
+    }
+    return newText;
   } catch (error) {
     console.error("Error saving text:", error);
     return null;
@@ -29,25 +36,14 @@ export async function saveText(title: string, content: string) {
 }
 
 export async function getRecentTexts() {
-  // Try to get current user immediately, otherwise wait for auth state
-  let user = auth.currentUser;
-  if (!user) {
-    await new Promise((resolve) => {
-      const unsubscribe = auth.onAuthStateChanged((u) => {
-        unsubscribe();
-        user = u;
-        resolve(u);
-      });
-    });
-  }
-
-  if (!user) return [];
-
   try {
-    const res = await fetch(`/api/db/recent?uid=${user.uid}`);
-    if (!res.ok) throw new Error('Failed to fetch recent texts');
-    const { data } = await res.json();
-    return data as SavedText[];
+    if (typeof window !== 'undefined') {
+      const existing = localStorage.getItem(STORAGE_KEY);
+      if (existing) {
+        return JSON.parse(existing) as SavedText[];
+      }
+    }
+    return [];
   } catch (error) {
     console.error("Error fetching recent texts:", error);
     return [];

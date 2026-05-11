@@ -712,8 +712,6 @@ function InputView({
   setMode: (m: Mode) => void;
 }) {
   const [recentTexts, setRecentTexts] = useState<SavedText[]>([]);
-  const [rewriteInput, setRewriteInput] = useState("");
-  const [rewriteOutput, setRewriteOutput] = useState("");
   const [rewriting, setRewriting] = useState(false);
 
   useEffect(() => {
@@ -723,7 +721,7 @@ function InputView({
   }, []);
 
   const handleRewrite = () => {
-    if (!rewriteInput) return;
+    if (!pasted) return;
     const prompt = `You are an expert educational writer and simplifier.
 
 Your task is to rewrite any text, article, notes, or passage that I provide into a clear, detailed, and easy-to-understand essay.
@@ -746,7 +744,7 @@ Follow these rules exactly:
 14. Keep the tone educational, natural, and easy to read.
 15. The final output should feel like a well-written textbook explanation that is both detailed and simple.
 
-When I provide text, rewrite it according to these instructions.:\n\n` + rewriteInput;
+When I provide text, rewrite it according to these instructions.:\n\n` + pasted;
     
     // 1. Open the new tab immediately (100% synchronous with the click to bypass popup blockers)
     window.open("https://chatgpt.com/", "_blank");
@@ -808,7 +806,7 @@ When I provide text, rewrite it according to these instructions.:\n\n` + rewrite
         </div>
       </header>
 
-      <main className="flex-1 px-4 py-10 w-full max-w-7xl mx-auto flex flex-col md:flex-row gap-8 items-start">
+      <main className="flex-1 px-4 py-10 w-full max-w-3xl mx-auto flex flex-col gap-8 items-start">
         <div className="flex-1 w-full flex flex-col">
           <h1 className="text-center md:text-left text-4xl sm:text-5xl font-bold tracking-tight">
             Read <span className="text-emerald-400">faster</span>.
@@ -876,13 +874,20 @@ When I provide text, rewrite it according to these instructions.:\n\n` + rewrite
             <div className="mt-4 text-sm text-red-400 text-center">{error}</div>
           )}
 
-          <div className="mt-6 flex justify-center md:justify-start">
+          <div className="mt-6 flex justify-center md:justify-start gap-4">
             <button
               onClick={onStart}
               disabled={parsing}
               className="px-6 py-3 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-semibold transition"
             >
               Start reading →
+            </button>
+            <button
+              onClick={handleRewrite}
+              disabled={!pasted}
+              className="px-6 py-3 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-50 text-emerald-400 font-semibold transition border border-emerald-500/30 flex items-center gap-2"
+            >
+              {rewriting ? "Copied Prompt & Opened ↗" : "Rewrite"} <IconChatGPT className="w-5 h-5" />
             </button>
           </div>
 
@@ -892,7 +897,7 @@ When I provide text, rewrite it according to these instructions.:\n\n` + rewrite
               Recent Texts
             </h3>
             {recentTexts.length === 0 ? (
-              <p className="text-slate-500 text-sm">No recent texts found. Log in to save texts!</p>
+              <p className="text-slate-500 text-sm">No recent texts found. Pasted texts will appear here.</p>
             ) : (
               <ul className="space-y-3">
                 {recentTexts.map((rt) => (
@@ -914,41 +919,7 @@ When I provide text, rewrite it according to these instructions.:\n\n` + rewrite
           </div>
         </div>
 
-        {/* ChatGPT Rewriter Section */}
-        <div className="w-full md:w-80 lg:w-96 shrink-0 mt-8 md:mt-0 flex flex-col">
-          <div className="p-6 rounded-3xl border border-emerald-500/30 bg-emerald-500/5 h-full min-h-[500px] flex flex-col relative overflow-hidden">
-            <div className="absolute top-0 right-0 p-4 opacity-10">
-              <IconChatGPT />
-            </div>
-            <h3 className="text-xl font-bold text-emerald-400 mb-4 relative z-10">
-              Rewrite using ChatGPT
-            </h3>
-            
-            <textarea
-              value={rewriteInput}
-              onChange={(e) => setRewriteInput(e.target.value)}
-              placeholder="Paste text you want to rewrite and improve..."
-              className="w-full h-32 rounded-xl bg-black/40 border border-emerald-500/20 focus:border-emerald-500/60 focus:outline-none p-4 text-slate-100 placeholder:text-slate-500 resize-y mb-4 relative z-10"
-            />
-            
-            <button
-              onClick={handleRewrite}
-              disabled={!rewriteInput}
-              className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-bold transition shadow-lg shadow-emerald-500/20 relative z-10"
-            >
-              {rewriting ? "Copied Prompt & Opened ↗" : "Copy Prompt & Open ChatGPT ↗"}
-            </button>
 
-            <div className="mt-6 flex-1 flex flex-col relative z-10">
-              <p className="text-xs text-slate-400 italic">
-                Clicking the button will copy the prompt to your clipboard and open a new ChatGPT window. Just paste the prompt there!
-              </p>
-              <p className="text-xs text-slate-400 italic mt-3">
-                Note: You must manually copy the rewritten result from ChatGPT and paste it back here to read it.
-              </p>
-            </div>
-          </div>
-        </div>
       </main>
 
       <footer className="text-center text-xs text-slate-600 py-6">
